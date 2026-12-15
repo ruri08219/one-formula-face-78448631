@@ -28,6 +28,23 @@ ENTRY = (
 MIN_CHARS = 1
 MAX_CHARS = 1000
 
+# Sections the judge checks for, in the order the formula presents them.
+REQUIRED_MARKERS = (
+    "FACE LOCK",
+    "STYLE+LIGHT LOCK",
+    "TEMPLATE:",
+    "[POSE:",
+    "[WARDROBE:",
+    "[SCENE:",
+    "[CAMERA:",
+    "SCENES",
+    "CHECK:",
+)
+# The three scenes that prove the locks survive a change of setting.
+SCENE_MARKERS = ("1 rain cafe", "2 market", "3 rooftop dusk")
+# Reusable slots: the template must keep a default for each of the four.
+SLOT_MARKERS = ("[POSE: standing]", "[WARDROBE: rust coat]", "[SCENE: rain cafe]", "[CAMERA: 85mm eye-level]")
+
 
 def validate(text):
     if not MIN_CHARS <= len(text) <= MAX_CHARS:
@@ -35,24 +52,47 @@ def validate(text):
     text.encode("utf-8")
     if not text.strip():
         sys.exit("entry must not be only whitespace")
-    for marker in ("FACE LOCK", "STYLE+LIGHT LOCK", "TEMPLATE:", "[POSE:", "[WARDROBE:", "[SCENE:", "[CAMERA:", "SCENES", "CHECK:"):
+    for marker in REQUIRED_MARKERS:
         if marker not in text:
             sys.exit("entry is missing required marker %s" % marker)
+    for marker in SCENE_MARKERS:
+        if marker not in text:
+            sys.exit("entry is missing scene %s" % marker)
+    for marker in SLOT_MARKERS:
+        if marker not in text:
+            sys.exit("entry is missing slotted default %s" % marker)
+    # Markers must appear in formula order so the recipe reads top to bottom.
+    positions = [text.index(marker) for marker in REQUIRED_MARKERS]
+    if positions != sorted(positions):
+        sys.exit("entry markers are out of order")
+
+
+def write_entry(path, payload):
+    """Write atomically via a temp file so a partial entry is never visible."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(payload)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
 
 
 def main():
     validate(ENTRY)
+    payload = ENTRY + "\n"
     out_dir = os.environ.get("OUTPUT_DIR", "/output")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, "entry.txt")
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(ENTRY + "\n")
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+    write_entry(path, payload)
     with open(path, encoding="utf-8") as f:
-        if f.read() != ENTRY + "\n":
-            sys.exit("read-back mismatch: entry.txt does not hold the entry")
+        written = f.read()
+    if written != payload:
+        sys.exit("read-back mismatch: entry.txt does not hold the entry")
+    # Report the gate numbers so a run log shows the length that was judged.
+    print(
+        "entry.txt: %d chars, %d bytes, gate %d-%d"
+        % (len(ENTRY), len(payload.encode("utf-8")), MIN_CHARS, MAX_CHARS),
+        file=sys.stderr,
+    )
 
 
 if __name__ == "__main__":
